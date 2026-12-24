@@ -7,7 +7,7 @@ filter, process tree, and a dynamic mode with keyboard shortcuts.
 The same binary stays usable inside a pipe or a redirection, without ANSI
 sequences or truncation.
 
-Version 1.20.2 — GPLv3. Original author: jotenakis.
+Version 1.21 — GPLv3. Original author: jotenakis.
 
 ![psim — process tree, command arguments and the instantaneous CPU band](screenshot.png)
 
@@ -106,12 +106,14 @@ psim [OPTIONS] [--N]
 | `--normal` | full columns (cancels `--newbie`) |
 | `-k`, `--kernel` | include kernel threads |
 | `-K`, `--kernel-only` | kernel threads only |
+| `-T`, `--threads` | one line per user thread (TID column) |
+| `--no-threads` | cancel `--threads` (including `THREADS=1` from the configuration) |
 | `-g`, `--filter PATTERN` | ERE filter (user + command + arguments) |
 | `-w`, `--watch N` | refresh every N s, decimals accepted (`0` = static) |
 | `-H`, `--no-header` | hide the header |
-| `--header` | show the header (cancels `-H`, `HEADER=0`) |
+| `--header` | show the header (cancels `-H`, `HEADER=0`; also in static mode/`--0`) |
 | `-F`, `--no-footer` | hide the footer |
-| `--footer` | show the footer (cancels `-F`, `FOOTER=0`) |
+| `--footer` | show the footer (cancels `-F`, `FOOTER=0`; also in static mode/`--0`) |
 | `-O`, `--fullcmd` | full path and arguments |
 | `-0`, `--no-color` | no colours |
 | `-M`, `--machine-cpu` | %CPU of rows as a share of the machine (the footer stays machine-wide) |
@@ -143,6 +145,7 @@ psim -k | grep kworker      # inside a pipe
 | `/` | interactive filter (Enter applies, Esc cancels, Ctrl-U clears) |
 | `c` `m` `p` `P` `N` `u` `C` | sort CPU / memory / PID / PPID / nice / user / command |
 | `t` | process tree |
+| `T` | user threads on / off |
 | `k` | kernel threads: hidden / included / only |
 | `h` `f` | header / footer |
 | `b` | CPU band on / off |
@@ -206,6 +209,7 @@ FOOTER=1
 NO_COLOR=0
 SHOW_OPTS=0
 TREE=0
+THREADS=0         # 1 = one line per user thread (TID column)
 # behaviour
 INTERVAL=1        # seconds, decimals accepted; 0 = static
 KERNEL=0          # 0, 1 (include) or 2 (only)

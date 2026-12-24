@@ -7,7 +7,7 @@ filtre, arbre des processus, et un mode dynamique avec raccourcis clavier.
 Le même binaire reste utilisable dans un pipe ou une redirection, sans séquence
 ANSI ni troncature.
 
-Version 1.20.2 — GPLv3. Auteur original : jotenakis.
+Version 1.21 — GPLv3. Auteur original : jotenakis.
 
 ![psim — arbre des processus, arguments et bandeau CPU instantané](screenshot.png)
 
@@ -109,12 +109,14 @@ psim [OPTIONS] [--N]
 | `--normal` | colonnes complètes (annule `--newbie`) |
 | `-k`, `--kernel` | inclure les threads noyau |
 | `-K`, `--kernel-only` | uniquement les threads noyau |
+| `-T`, `--threads` | une ligne par thread utilisateur (colonne TID) |
+| `--no-threads` | annuler `--threads` (y compris `THREADS=1` de la configuration) |
 | `-g`, `--filter MOTIF` | filtre ERE (utilisateur + commande + arguments) |
 | `-w`, `--watch N` | rafraîchir toutes les N s, décimales acceptées (`0` = statique) |
 | `-H`, `--no-header` | masquer l'entête |
-| `--header` | afficher l'entête (annule `-H`, `HEADER=0`) |
+| `--header` | afficher l'entête (annule `-H`, `HEADER=0` ; aussi en mode statique/`--0`) |
 | `-F`, `--no-footer` | masquer le pied de page |
-| `--footer` | afficher le pied de page (annule `-F`, `FOOTER=0`) |
+| `--footer` | afficher le pied de page (annule `-F`, `FOOTER=0` ; aussi en mode statique/`--0`) |
 | `-O`, `--fullcmd` | chemin complet et arguments |
 | `-0`, `--no-color` | sans couleurs |
 | `-M`, `--machine-cpu` | %CPU des lignes en pourcentage de la machine (le pied reste en % machine) |
@@ -146,6 +148,7 @@ psim -k | grep kworker      # dans un pipe
 | `/` | filtre interactif (Entrée valide, Échap annule, Ctrl-U efface) |
 | `c` `m` `p` `P` `N` `u` `C` | tri CPU / mémoire / PID / PPID / nice / utilisateur / commande |
 | `t` | arbre des processus |
+| `T` | threads utilisateur on / off |
 | `k` | threads noyau : masqués / inclus / seuls |
 | `h` `f` | entête / pied de page |
 | `b` | bandeau CPU on / off |
@@ -212,6 +215,7 @@ FOOTER=1
 NO_COLOR=0
 SHOW_OPTS=0
 TREE=0
+THREADS=0         # 1 = une ligne par thread utilisateur (colonne TID)
 # comportement
 INTERVAL=1        # secondes, décimales acceptées ; 0 = statique
 KERNEL=0          # 0, 1 (inclure) ou 2 (seulement)

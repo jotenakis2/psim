@@ -28,7 +28,7 @@
 ##############################################################################
 set -euo pipefail
 
-readonly VER="1.20.2"
+readonly VER="1.21"
 readonly NAME="${0##*/}"
 readonly CONF_NAME="psim"       # config et cache : ~/.config/psim et ~/.cache/psim
 readonly SELF_PID="${BASHPID:-$$}"
@@ -73,6 +73,9 @@ declare -i FILTER_EDIT=0 FILTER_INVALID=0
 # INTERVAL est en CENTIÈMES de seconde (25 = 0,25 s) ; il ne dit que la cadence,
 # le gel est un état séparé (FREEZE) : geler n'écrase plus la cadence.
 declare -i NEWBIE=1 INTERVAL=100 HEADER=1 FOOTER=1 NO_COLOR=0
+# HEADER_CLI/FOOTER_CLI : --header/--footer ont été passés sur la ligne de
+# commande ; en mode statique ils l'emportent sur le masquage par défaut.
+declare -i HEADER_CLI=0 FOOTER_CLI=0
 declare -i KERNEL=0 STATIC=1 SHOW_OPTS=0 FREEZE=0 LOG=1 DEBUG=0 CPU_MODE=0
 # Bandeau CPU : BAND lignes en braille sous le pied de page (0 = masqué).
 # BAND_SAVE garde la hauteur choisie pour que la touche b la restitue.
@@ -82,6 +85,8 @@ declare -i BAND=0 BAND_SAVE=3
 declare -i NO_CONFIG=0
 # TREE=1 : mode arbre (hiérarchie ppid), calculé par awk en fin de flux
 declare -i TREE=0
+# THREADS=1 : une ligne par thread utilisateur (ps -L), avec colonne TID
+declare -i THREADS=0
 # Sélection : SEL_PID est la vérité (elle suit le processus d'une trame à
 # l'autre) ; SELROW/SELABS sont renseignés par awk (rang dans la fenêtre et rang
 # absolu), ROWPIDS porte les PID de la fenêtre courante pour les déplacements.
@@ -97,7 +102,7 @@ declare DET_BG='' DET_RS='' DET_HINT=''
 # Terminer un processus : nom visé et résultats des helpers (drapeaux, jamais
 # un code de retour de fonction testé dans une condition)
 declare CMDNAME='?'
-declare -i ISANC=0 ASKED=0 KILL_OK=0
+declare -i ISANC=0 ASKED=0 KILL_OK=0 TGID_VAL=0
 declare INTERVAL_TXT='1'          # INTERVAL en forme « 0.25 » pour read -t / sleep
 declare SAMPLE=''                 # dernier échantillon ps, réutilisé pendant le gel
 declare -i KEY_GOT=0              # HANDLE_KEY a-t-elle traité une touche ?
@@ -250,6 +255,7 @@ CATALOG_FR() {
         [st_invalid]='invalide'
         [st_frozen]='GEL'
         [st_tree]='arbre'
+        [st_threads]='threads'
 
         [det_process]='processus'
         [det_gone]='PID {1} : plus présent'
@@ -283,7 +289,7 @@ CATALOG_FR() {
         [log_ps]='ps          : {1} ({2})'
         [log_awk]='awk         : {1} ({2})'
         [log_sort]='tri         : {1} | filtre : {2}'
-        [log_newbie]='newbie      : {1} | noyau : {2} | options : {3}'
+        [log_newbie]='newbie      : {1} | noyau : {2} | options : {3} | threads : {4}'
         [log_head]='entête      : {1} | pied : {2} | couleur : {3}'
 
         [unit_gio]='Gio'
@@ -298,7 +304,7 @@ CATALOG_FR() {
     HK=( 'c' 'C' 'm' 'p' 'P' 'N' 'u' 'M' 'o' 'k' 'h' 'f' 'b' '/' '- / +'
          'F' '↑ / ↓' 'clic' 'double-clic' 'PgUp / PgDn' 'Début / Fin' 'Échap'
          'Entrée / d' 'x / X' '← / →'
-         't' 'q' '?' )
+         't' 'T' 'q' '?' )
     HD=( 'trier par %CPU' 'trier par commande' 'trier par mémoire' 'trier par PID'
          'trier par PPID' 'trier par nice' 'trier par utilisateur' '%CPU : cœur / machine'
          'options des commandes' 'threads noyau (cycle)' 'entête on / off'
@@ -308,7 +314,7 @@ CATALOG_FR() {
          'sélectionner la ligne' 'détails du processus' "défiler d'une page"
          'premier / dernier' 'relâcher la sélection' 'détails du processus (défile)'
          'TERM / KILL (y, ou dans les détails)' 'simplifié / étendu'
-         'arbre on / off' 'quitter' 'cette aide' )
+         'arbre on / off' 'threads utilisateur on / off' 'quitter' 'cette aide' )
     return 0
 }
 
@@ -349,6 +355,7 @@ CATALOG_EN() {
         [st_invalid]='invalid'
         [st_frozen]='FROZEN'
         [st_tree]='tree'
+        [st_threads]='threads'
 
         [det_process]='process'
         [det_gone]='PID {1}: no longer present'
@@ -382,7 +389,7 @@ CATALOG_EN() {
         [log_ps]='ps          : {1} ({2})'
         [log_awk]='awk         : {1} ({2})'
         [log_sort]='sort        : {1} | filter: {2}'
-        [log_newbie]='newbie      : {1} | kernel: {2} | options: {3}'
+        [log_newbie]='newbie      : {1} | kernel: {2} | options: {3} | threads: {4}'
         [log_head]='header      : {1} | footer: {2} | colour: {3}'
 
         [unit_gio]='GiB'
@@ -397,7 +404,7 @@ CATALOG_EN() {
     HK=( 'c' 'C' 'm' 'p' 'P' 'N' 'u' 'M' 'o' 'k' 'h' 'f' 'b' '/' '- / +'
          'F' '↑ / ↓' 'click' 'double-click' 'PgUp / PgDn' 'Home / End' 'Esc'
          'Enter / d' 'x / X' '← / →'
-         't' 'q' '?' )
+         't' 'T' 'q' '?' )
     HD=( 'sort by %CPU' 'sort by command' 'sort by memory' 'sort by PID'
          'sort by PPID' 'sort by nice' 'sort by user' '%CPU: per core / machine'
          'command options' 'kernel threads (cycle)' 'header on / off'
@@ -407,7 +414,7 @@ CATALOG_EN() {
          'select the row' 'process details' 'scroll one page'
          'first / last' 'release the selection' 'process details (scrolls)'
          'TERM / KILL (y, or from details)' 'compact / extended'
-         'tree on / off' 'quit' 'this help' )
+         'tree on / off' 'user threads on / off' 'quit' 'this help' )
     return 0
 }
 
@@ -509,6 +516,7 @@ CONFIG_DEFAULTS() {
     CPU_MODE=0
     STATIC=0
     TREE=0
+    THREADS=0
     return 0
 }
 
@@ -553,7 +561,7 @@ LOAD_CONFIG() {
         val="${val%\'}" ; val="${val#\'}"
 
         case "${key}" in
-            NEWBIE|HEADER|FOOTER|NO_COLOR|SHOW_OPTS|LOG|DEBUG|CPU_MODE|TREE)
+            NEWBIE|HEADER|FOOTER|NO_COLOR|SHOW_OPTS|LOG|DEBUG|CPU_MODE|TREE|THREADS)
                 # volontaire : une valeur invalide est comptée et le chargement continue
                 # shellcheck disable=SC2310
                 SET_BOOL "${key}" "${val}" "${n}" || bad=$((bad + 1))
@@ -645,12 +653,14 @@ ${Vert}OPTIONS${Reset}
    ${Bleu}    --normal${Reset}           colonnes complètes (annule --newbie)
    ${Bleu}-k, --kernel${Reset}           inclure les threads noyau
    ${Bleu}-K, --kernel-only${Reset}      uniquement les threads noyau
+   ${Bleu}-T, --threads${Reset}          une ligne par thread utilisateur (colonne TID)
+   ${Bleu}    --no-threads${Reset}       annuler --threads
    ${Bleu}-g, --filter MOTIF${Reset}     filtre ERE (utilisateur + commande + arguments)
    ${Bleu}-w, --watch N${Reset}          rafraîchir toutes les N s, décimales acceptées (0 = statique)
    ${Bleu}-H, --no-header${Reset}        masquer l'entête
-   ${Bleu}    --header${Reset}           afficher l'entête (annule --no-header)
+   ${Bleu}    --header${Reset}           afficher l'entête (annule --no-header, aussi en statique)
    ${Bleu}-F, --no-footer${Reset}        masquer le pied de page
-   ${Bleu}    --footer${Reset}           afficher le pied de page (annule --no-footer)
+   ${Bleu}    --footer${Reset}           afficher le pied de page (annule --no-footer, aussi en statique)
    ${Bleu}-O, --fullcmd${Reset}          chemin complet et arguments
    ${Bleu}-0, --no-color${Reset}         sans couleurs
    ${Bleu}-M, --machine-cpu${Reset}      %CPU des lignes en % de la machine (défaut : par cœur)
@@ -684,12 +694,14 @@ ${Vert}OPTIONS${Reset}
    ${Bleu}    --normal${Reset}           full columns (cancels --newbie)
    ${Bleu}-k, --kernel${Reset}           include kernel threads
    ${Bleu}-K, --kernel-only${Reset}      kernel threads only
+   ${Bleu}-T, --threads${Reset}          one line per user thread (TID column)
+   ${Bleu}    --no-threads${Reset}       cancel --threads
    ${Bleu}-g, --filter PATTERN${Reset}   ERE filter (user + command + arguments)
    ${Bleu}-w, --watch N${Reset}          refresh every N s, decimals accepted (0 = static)
    ${Bleu}-H, --no-header${Reset}        hide the header
-   ${Bleu}    --header${Reset}           show the header (cancels --no-header)
+   ${Bleu}    --header${Reset}           show the header (cancels --no-header, also static)
    ${Bleu}-F, --no-footer${Reset}        hide the footer
-   ${Bleu}    --footer${Reset}           show the footer (cancels --no-footer)
+   ${Bleu}    --footer${Reset}           show the footer (cancels --no-footer, also static)
    ${Bleu}-O, --fullcmd${Reset}          full path and arguments
    ${Bleu}-0, --no-color${Reset}         no colours
    ${Bleu}-M, --machine-cpu${Reset}      %CPU of rows as a share of the machine (default: per core)
@@ -722,7 +734,8 @@ ${Vert}DESCRIPTION${Reset}
    ${Jaune}${NAME}${Reset} met en forme la sortie de ${Jaune}ps${Reset} : couleurs, colonnes alignées,
    totaux, tri, filtre. Deux modes :
      • ${Bleu}dynamique${Reset} : rafraîchissement permanent + raccourcis (défaut sur un terminal) ;
-     • ${Bleu}statique${Reset}  : un seul affichage (--N, --watch 0, ou sortie redirigée).
+     • ${Bleu}statique${Reset}  : un seul affichage (--N, --watch 0, ou sortie redirigée),
+       sans entête ni pied de page par défaut (--header/--footer les rétablissent).
 
 ${Vert}PIED DE PAGE${Reset}
    ${Jaune}TOTAL (affiché)${Reset} cumule les lignes affichées : RSS sous ${Jaune}MiB${Reset}, %MEM sous ${Jaune}%MEM${Reset},
@@ -788,7 +801,7 @@ ${Vert}PIPE / REDIRECTION${Reset}
 ${Vert}CONFIGURATION${Reset}
    ${Bleu}${CONFIG}${Reset} — une clé par ligne, ${Jaune}CLÉ=VALEUR${Reset}.
    Clés : NEWBIE BAND INTERVAL KERNEL SORT FILTER SHOW_OPTS HEADER FOOTER
-          NO_COLOR LOG DEBUG CPU_MODE TREE (STATS : ancienne clé, sans effet)
+          NO_COLOR LOG DEBUG CPU_MODE TREE THREADS (STATS : ancienne clé, sans effet)
    Le fichier n'est jamais interprété comme du shell ; les clés inconnues
    sont signalées puis ignorées. ${Jaune}--no-config${Reset} ne le lit pas du tout : la
    session repart des valeurs par défaut (utile quand la configuration
@@ -818,7 +831,8 @@ ${Vert}DESCRIPTION${Reset}
    ${Jaune}${NAME}${Reset} formats the output of ${Jaune}ps${Reset}: colours, aligned columns,
    totals, sort, filter. Two modes:
      • ${Bleu}dynamic${Reset} : continuous refresh + shortcuts (default on a terminal);
-     • ${Bleu}static${Reset}  : a single screen (--N, --watch 0, or redirected output).
+     • ${Bleu}static${Reset}  : a single screen (--N, --watch 0, or redirected output),
+       without header or footer by default (--header/--footer restore them).
 
 ${Vert}FOOTER${Reset}
    ${Jaune}TOTAL (displayed)${Reset} sums the displayed rows: RSS under ${Jaune}MiB${Reset}, %MEM under ${Jaune}%MEM${Reset},
@@ -884,7 +898,7 @@ ${Vert}PIPE / REDIRECTION${Reset}
 ${Vert}CONFIGURATION${Reset}
    ${Bleu}${CONFIG}${Reset} — one key per line, ${Jaune}KEY=VALUE${Reset}.
    Keys: NEWBIE BAND INTERVAL KERNEL SORT FILTER SHOW_OPTS HEADER FOOTER
-         NO_COLOR LOG DEBUG CPU_MODE TREE (STATS: legacy key, no effect)
+         NO_COLOR LOG DEBUG CPU_MODE TREE THREADS (STATS: legacy key, no effect)
    The file is never evaluated as shell; unknown keys are reported and
    ignored. ${Jaune}--no-config${Reset} skips it entirely: the session starts from
    the defaults (useful when the configuration sets TREE=1 or INTERVAL=0 and
@@ -1001,10 +1015,12 @@ PARSE_ARGS() {
             --normal) NEWBIE=0; shift ;;
             -k|--kernel) k=1; shift ;;
             -K|--kernel-only) konly=1; shift ;;
+            -T|--threads) THREADS=1; shift ;;
+            --no-threads) THREADS=0; shift ;;
             -H|--no-header) HEADER=0; shift ;;
-            --header) HEADER=1; shift ;;          # annule -H ou HEADER=0
+            --header) HEADER=1; HEADER_CLI=1; shift ;;   # annule -H, HEADER=0, statique
             -F|--no-footer) FOOTER=0; shift ;;
-            --footer) FOOTER=1; shift ;;          # annule -F ou FOOTER=0
+            --footer) FOOTER=1; FOOTER_CLI=1; shift ;;   # annule -F, FOOTER=0, statique
             -O|--fullcmd) SHOW_OPTS=1; shift ;;
             -0|--no-color) NO_COLOR=1; shift ;;
             -M|--machine-cpu) CPU_MODE=1; shift ;;
@@ -1095,17 +1111,16 @@ PARSE_ARGS() {
     [[ "${SORT}" == "cmd" ]] && SHOW_OPTS=1
     [[ -n "${FILTER}" ]] && SHOW_OPTS=1
 
-    # pas de terminal (sortie OU entrée) : mode statique, sans couleurs ni décor
+    # pas de terminal (sortie OU entrée) : mode statique, sans couleurs
     if (( TTY == 0 || STDIN_TTY == 0 )); then
         NO_COLOR=1
         STATIC=1
-        HEADER=0
-        FOOTER=0
     fi
-    # mode statique : lignes seules, comme ps
+    # mode statique : entête et pied masqués par défaut, sauf demande explicite
+    # de la ligne de commande (--header/--footer)
     if (( STATIC == 1 )); then
-        HEADER=0
-        FOOTER=0
+        (( HEADER_CLI == 0 )) && HEADER=0
+        (( FOOTER_CLI == 0 )) && FOOTER=0
     fi
     return 0
 }
@@ -1243,9 +1258,20 @@ BEGIN {
     SEP = 2
     SEPS = sprintf("%*s", SEP, "")
 
-    if (newbie) {
+    if (threads) {
+        # le format ps de --threads contient toujours toutes les colonnes
+        f_tid = 2; f_ppid = 3; f_user = 4; f_nice = 5; f_rss = 6
+        f_mem = 7; f_cpu = 8; f_cmd = 9; f_arg = 10
+        if (newbie)
+            prefix = 7 + 1 + 7 + 1 + 10 + 1 + 6 + 1 + 6 + 3
+        else
+            prefix = 7 + 1 + 7 + 1 + 7 + 1 + 10 + 1 + 3 + 1 + 6 + 1 + 6 + 1 + 6 + 3
+        hdr_cmd = (showopts ? "CMD" : "COMMAND")
+        hdr_cpu = cpu_mode ? "%CPU/m" : "%CPU"
+    } else if (newbie) {
         # la colonne ppid n'est demandée à ps que si l'arbre en a besoin
         # (treep=1) : elle sert au calcul, elle n'est jamais affichée ici
+        f_tid = 0
         f_ppid = treep ? 2 : 0
         d = treep ? 1 : 0
         f_user = 2 + d; f_rss = 3 + d; f_cpu = 4 + d; f_cmd = 5 + d; f_arg = 6 + d
@@ -1253,11 +1279,18 @@ BEGIN {
         hdr_cmd = (showopts ? "CMD" : "COMMAND")
         hdr_cpu = cpu_mode ? "%CPU/m" : "%CPU"
     } else {
+        f_tid = 0
         f_ppid = 2; f_user = 3; f_nice = 4; f_rss = 5
         f_mem = 6; f_cpu = 7; f_cmd = 8; f_arg = 9
         prefix = 7 + 1 + 7 + 1 + 10 + 1 + 3 + 1 + 6 + 1 + 6 + 1 + 6 + 3
         hdr_cmd = (showopts ? "CMD" : "COMMAND")
         hdr_cpu = cpu_mode ? "%CPU/m" : "%CPU"
+    }
+    skey = sort
+    sdesc = 0
+    if (substr(sort, 1, 1) == "-") {
+        sdesc = 1
+        skey = substr(sort, 2)
     }
     avail = width - prefix
     if (avail < 10) avail = 10
@@ -1319,6 +1352,53 @@ function cut(s, n) {
     return s
 }
 
+# Tri des lignes en mode threads (procps -L --sort ne liste qu'un thread par
+# processus). Comparateur sur la clé active, doublé d'un ordre stable PID/TID.
+function row_key_cmp(a, b,   va, vb) {
+    if (skey == "pid")        { va = P_pid[a] + 0;  vb = P_pid[b] + 0 }
+    else if (skey == "ppid")  { va = P_ppid[a] + 0; vb = P_ppid[b] + 0 }
+    else if (skey == "rss")   { va = P_rss[a] + 0;  vb = P_rss[b] + 0 }
+    else if (skey == "%cpu")  { va = P_rcpu[a] + 0; vb = P_rcpu[b] + 0 }
+    else if (skey == "%mem")  { va = P_mem[a] + 0;  vb = P_mem[b] + 0 }
+    else if (skey == "nice")  { va = P_nice[a] + 0; vb = P_nice[b] + 0 }
+    else if (skey == "user")  { va = P_user[a];     vb = P_user[b] }
+    else                      { va = P_cmd[a];      vb = P_cmd[b] }
+    if (va < vb) return -1
+    if (va > vb) return 1
+    return 0
+}
+
+function row_before(a, b,   r) {
+    r = row_key_cmp(a, b)
+    if (sdesc) r = -r
+    if (r < 0) return 1
+    if (r > 0) return 0
+    if ((P_pid[a] + 0) != (P_pid[b] + 0)) return (P_pid[a] + 0) < (P_pid[b] + 0)
+    return (P_key[a] + 0) < (P_key[b] + 0)
+}
+
+function qsort(lo, hi,   i, j, pivot, tmp) {
+    while (lo < hi) {
+        pivot = ord[int((lo + hi) / 2)]
+        i = lo; j = hi
+        while (i <= j) {
+            while (row_before(ord[i], pivot)) i++
+            while (row_before(pivot, ord[j])) j--
+            if (i <= j) {
+                tmp = ord[i]; ord[i] = ord[j]; ord[j] = tmp
+                i++; j--
+            }
+        }
+        if (j - lo < hi - i) {
+            if (lo < j) qsort(lo, j)
+            lo = i
+        } else {
+            if (i < hi) qsort(i, hi)
+            hi = j
+        }
+    }
+}
+
 # Colonne d'en-tête colorée, soulignée si c'est la colonne de tri active.
 function hc(txt, col, active) {
     return (active ? UL : "") col txt (active ? uloff : "") RFG
@@ -1335,14 +1415,20 @@ function emit_header() {
     if (header && pad) {
         if (newbie) {
             hdr = BG \
-                hc(sprintf("%7s", "PID"), MAGENTA, sort ~ /^-?pid$/) " " \
+                hc(sprintf("%7s", "PID"), MAGENTA, sort ~ /^-?pid$/) " "
+            if (threads)
+                hdr = hdr hc(sprintf("%7s", "TID"), CYAN, sort ~ /^-?tid$/) " "
+            hdr = hdr \
                 hc(sprintf("%-10s", "USER"), BLUE, sort ~ /^-?user$/) " " \
                 hc(sprintf("%6s", "MiB"), GREEN, sort ~ /^-?rss$/) " " \
                 hc(sprintf("%6s", hdr_cpu), GREEN, sort ~ /^-?%?cpu$/) "   " \
                 hc(hdr_cmd, YELLOW, sort ~ /^-?%?cmd$/)
         } else {
             hdr = BG \
-                hc(sprintf("%7s", "PID"), MAGENTA, sort ~ /^-?pid$/) " " \
+                hc(sprintf("%7s", "PID"), MAGENTA, sort ~ /^-?pid$/) " "
+            if (threads)
+                hdr = hdr hc(sprintf("%7s", "TID"), CYAN, sort ~ /^-?tid$/) " "
+            hdr = hdr \
                 hc(sprintf("%7s", "PPID"), CYAN, sort ~ /^-?ppid$/) " " \
                 hc(sprintf("%-10s", "USER"), BLUE, sort ~ /^-?user$/) " " \
                 hc(sprintf("%3s", "NI"), WHITE, sort ~ /^-?nice$/) " " \
@@ -1374,6 +1460,8 @@ function emit_header() {
 function store_row(v) {
     np++
     P_pid[np] = C_pid
+    P_tid[np] = C_tid
+    P_key[np] = C_key
     P_ppid[np] = C_ppid
     P_vis[np] = v
     P_user[np] = C_user
@@ -1388,6 +1476,8 @@ function store_row(v) {
 
 function load_row(i) {
     C_pid = P_pid[i]
+    C_tid = P_tid[i]
+    C_key = P_key[i]
     C_ppid = P_ppid[i]
     C_user = P_user[i]
     C_nice = P_nice[i]
@@ -1404,16 +1494,23 @@ function load_row(i) {
 # awk ne sait pas compter en caractères).
 function draw_row(ind, indw,   line, cw, ow, cmd_d, pad_n, user_c, nice_c, cmd_c, dir_p, base_p, indc) {
     shown++
-    rowpid[shown] = C_pid
+    rowpid[shown] = C_key
     sum_rss += C_rss
     sum_cpu += C_rcpu
     if (!newbie) sum_mem += C_mem
 
     if (!pad) {
-        if (newbie)
-            printf "%s %s %.0f %.1f %s%s%s\n", C_pid, C_user, C_rss, C_cpu, ind, C_cmd, (C_args != "" ? " " C_args : "")
-        else
-            printf "%s %s %s %s %.0f %.1f %.1f %s%s%s\n", C_pid, C_ppid, C_user, C_nice, C_rss, C_mem, C_cpu, ind, C_cmd, (C_args != "" ? " " C_args : "")
+        if (newbie) {
+            if (threads)
+                printf "%s %s %s %.0f %.1f %s%s%s\n", C_pid, C_tid, C_user, C_rss, C_cpu, ind, C_cmd, (C_args != "" ? " " C_args : "")
+            else
+                printf "%s %s %.0f %.1f %s%s%s\n", C_pid, C_user, C_rss, C_cpu, ind, C_cmd, (C_args != "" ? " " C_args : "")
+        } else {
+            if (threads)
+                printf "%s %s %s %s %s %.0f %.1f %.1f %s%s%s\n", C_pid, C_tid, C_ppid, C_user, C_nice, C_rss, C_mem, C_cpu, ind, C_cmd, (C_args != "" ? " " C_args : "")
+            else
+                printf "%s %s %s %s %.0f %.1f %.1f %s%s%s\n", C_pid, C_ppid, C_user, C_nice, C_rss, C_mem, C_cpu, ind, C_cmd, (C_args != "" ? " " C_args : "")
+        }
         return
     }
 
@@ -1454,14 +1551,18 @@ function draw_row(ind, indw,   line, cw, ow, cmd_d, pad_n, user_c, nice_c, cmd_c
         user_c = substr(C_user, 1, 10) sprintf("%*s", 10 - length(substr(C_user, 1, 10)), "")
 
     if (newbie) {
-        line = MAGENTA sprintf("%7d", C_pid) RESET " " user_c " " \
+        line = MAGENTA sprintf("%7d", C_pid) RESET " "
+        if (threads) line = line CYAN sprintf("%7d", C_tid) RESET " "
+        line = line user_c " " \
                GREEN sprintf("%6.0f", C_rss) RESET " " GREEN sprintf("%6.1f", C_cpu) RESET "   " indc cmd_c
     } else {
         if (C_nice == "-")      nice_c = GREY sprintf("%3s", C_nice) RESET
         else if (C_nice < 0)    nice_c = YELLOW sprintf("%3s", C_nice) RESET
         else                    nice_c = CYAN sprintf("%3s", C_nice) RESET
 
-        line = MAGENTA sprintf("%7d", C_pid) RESET " " CYAN sprintf("%7d", C_ppid) RESET " " \
+        line = MAGENTA sprintf("%7d", C_pid) RESET " "
+        if (threads) line = line CYAN sprintf("%7d", C_tid) RESET " "
+        line = line CYAN sprintf("%7d", C_ppid) RESET " " \
                user_c " " nice_c " " GREEN sprintf("%6.0f", C_rss) RESET " " \
                GREEN sprintf("%6.1f", C_mem) RESET " " GREEN sprintf("%6.1f", C_cpu) RESET "   " indc cmd_c
     }
@@ -1472,7 +1573,7 @@ function draw_row(ind, indw,   line, cw, ow, cmd_d, pad_n, user_c, nice_c, cmd_c
     # ligne sélectionnée : bande pleine largeur. L'effacement de fin de ligne doit
     # être émis AVANT le reset final : un EL après le reset repeint la zone avec
     # les attributs par défaut et coupe la bande à la fin du texte.
-    if (selpid > 0 && C_pid + 0 == selpid) {
+    if (selpid > 0 && C_key + 0 == selpid) {
         selrow = shown
         if (color) gsub(/\033\[0m/, "\033[0m\033[7m", line)
         emit("\033[7m" line "\033[0K\033[0m")
@@ -1499,7 +1600,7 @@ function walk(i, pre, depth, last,   lst, cnt, j, child, ind, nxt) {
     }
     # rang absolu de la sélection, y compris hors écran : c'est lui qui permet
     # de recadrer la vue sur le processus sélectionné après un défilement
-    if (selpid > 0 && P_pid[i] + 0 == selpid) selabs = total
+    if (selpid > 0 && P_key[i] + 0 == selpid) selabs = total
     if (total > offset && (limit == 0 || shown < limit)) {
         load_row(i)
         draw_row(ind, length(ind))
@@ -1541,40 +1642,54 @@ function walk(i, pre, depth, last,   lst, cnt, j, child, ind, nxt) {
     }
 
     C_pid = $1
+    C_tid = (threads && f_tid > 0) ? $f_tid : $1
+    C_key = threads ? C_tid : C_pid
     C_ppid = (f_ppid > 0) ? $f_ppid : 0
     C_user = $f_user
-    C_nice = newbie ? "" : $f_nice
+    C_nice = (newbie && !threads) ? "" : $f_nice
     C_rss = $f_rss / 1024
-    C_mem = newbie ? 0 : $f_mem
+    C_mem = (newbie && !threads) ? 0 : $f_mem
     C_rcpu = $f_cpu
     C_cpu = cpu_mode ? C_rcpu / ncpu : C_rcpu
     C_cmd = cmd
     C_args = args
 
-    if (tree) { store_row(vis); next }
+    if (tree || threads) { store_row(vis); next }
     if (!vis) next
 
     total++
-    if (selpid > 0 && C_pid + 0 == selpid) selabs = total
+    if (selpid > 0 && C_key + 0 == selpid) selabs = total
     if (total <= offset) next
     if (limit > 0 && shown >= limit) next
     draw_row("", 0)
 }
 
 END {
+    # tri interne au mode threads (les lignes sont toutes en mémoire)
+    if (threads && np > 0) {
+        for (i = 1; i <= np; i++) ord[i] = i
+        qsort(1, np)
+    }
+
     # Mode arbre : le flux est complet, on peut ranger chaque ligne sous son
     # parent puis descendre. L'ordre de ps (donc le tri actif) est conservé entre
     # frères ; un processus dont le parent est absent de la liste (filtré, ou
     # sorti de ps) devient une racine — une forêt plutôt qu'une branche coupée.
     if (tree) {
-        for (i = 1; i <= np; i++)
-            if (P_vis[i]) idx[P_pid[i]] = i
+        for (oi = 1; oi <= np; oi++) {
+            i = threads ? ord[oi] : oi
+            if (P_vis[i]) idx[P_key[i]] = i
+        }
         roots = ""
-        for (i = 1; i <= np; i++) {
+        for (oi = 1; oi <= np; oi++) {
+            i = threads ? ord[oi] : oi
             if (!P_vis[i]) continue
             p = P_ppid[i]
-            # kids est indexé par rang de ligne, pas par PID : deux lignes de même
-            # PID (instantané incohérent) ne se volent pas leurs enfants
+            # en mode threads, un thread non chef est rattaché à son processus
+            # (son TID de chef vaut le PID) plutôt qu'au parent du processus
+            if (threads && P_tid[i] != P_pid[i]) p = P_pid[i]
+            # kids est indexé par rang de ligne, pas par clé : deux lignes de même
+            # clé (instantané incohérent) ne se volent pas leurs enfants
             if ((p in idx) && idx[p] != i) kids[idx[p]] = kids[idx[p]] " " i
             else                           roots = roots " " i
         }
@@ -1583,8 +1698,21 @@ END {
         # second passage : un nœud jamais atteint (cycle de ppid, chaîne plus
         # profonde que la borne) remonte à la racine — aucune ligne visible ne
         # doit manquer au total, même sur un instantané incohérent
-        for (i = 1; i <= np; i++)
+        for (oi = 1; oi <= np; oi++) {
+            i = threads ? ord[oi] : oi
             if (P_vis[i] && seen[i] != 1) walk(i, "", 0, 1)
+        }
+    } else if (threads) {
+        for (oi = 1; oi <= np; oi++) {
+            i = ord[oi]
+            if (!P_vis[i]) continue
+            total++
+            if (selpid > 0 && P_key[i] + 0 == selpid) selabs = total
+            if (total <= offset) continue
+            if (limit > 0 && shown >= limit) continue
+            load_row(i)
+            draw_row("", 0)
+        }
     }
 
     if (drawfile != "") {
@@ -1605,7 +1733,7 @@ END {
         # les valeurs peuvent dépasser 100 % chacune. Additionner les lignes
         # telles quelles donnerait un total qui change d'unité avec M.
         norm = (ncpu > 0) ? sum_cpu / ncpu : sum_cpu
-        tail = sprintf("%d/%d proc", shown, total)
+        tail = sprintf("%d/%d %s", shown, total, count_unit)
         if (newbie)
             head = sprintf("%-18s %6.0f %6.1f   ", total_lbl, sum_rss, norm)
         else
@@ -1622,12 +1750,17 @@ AWKEOF
 ##############################################################################
 RENDER() {
     local -i pad="$1" limit="$2" header="$3" footer="$4" fill="${5:-${1}}"
-    local format
+    local format count_unit='proc'
     local -a pscmd awkcmd
 
     STATUS_BUILD
 
-    if (( NEWBIE == 1 )); then
+    if (( THREADS == 1 )); then
+        # toutes les colonnes sont demandées, même en mode simplifié : le tri
+        # interne à awk a besoin de nice et %MEM
+        format="pid,tid,ppid,user,nice,rss,%mem,%cpu,cmd"
+        count_unit="${TR[st_threads]}"
+    elif (( NEWBIE == 1 )); then
         # l'arbre a besoin des ppid : la colonne est demandée sans être affichée
         if (( TREE == 1 )); then
             format="pid,ppid,user,rss,%cpu,cmd"
@@ -1647,10 +1780,11 @@ RENDER() {
         -v limit="${limit}"    -v offset="${OFFSET}"  -v header="${header}"
         -v footer="${footer}"  -v color="$(( NO_COLOR == 0 ? 1 : 0 ))"
         -v showopts="${SHOW_OPTS}" -v kernel="${KERNEL}" -v sort="${SORT}" -v cpu_mode="${CPU_MODE}"
-        -v selpid="${SEL_PID}" -v tree="${TREE}" \
+        -v selpid="${SEL_PID}" -v tree="${TREE}" -v threads="${THREADS}" \
         -v treep="$(( NEWBIE == 1 && TREE == 1 ? 1 : 0 ))"
         -v me="${ME}"          -v ncpu="${NCPU}"     -v drawfile="${DRAW_FILE}"
-        -v status="${status_c}" -v statusw="${STATUSW}" -v total_lbl="${TR[total]}"
+        -v status="${status_c}" -v statusw="${STATUSW}" -v total_lbl="${TR[total]}" \
+        -v count_unit="${count_unit}"
         -v red="${Rouge}"      -v green="${Vert}"     -v yellow="${Jaune}"
         -v blue="${Bleu}"      -v magenta="${Magenta}" -v cyan="${Cyan}"
         -v white="${Blanc}"    -v grey="${Gris}"      -v bg="${BgGris}"
@@ -1663,7 +1797,13 @@ RENDER() {
     # (sinon le basename devient faux et le filtre rate les arguments)
     # une seule sélection : tout sauf nous-mêmes (le filtrage noyau est fait par awk,
     # ce qui évite de supposer que PID 2 est kthreadd)
-    pscmd=("${PS_BIN}" -ww -o "${format}" --sort="${SORT}" --no-headers)
+    if (( THREADS == 1 )); then
+        # procps -L avec --sort ne renvoie qu'un thread par processus : le tri
+        # est fait par awk après la collecte complète
+        pscmd=("${PS_BIN}" -ww -L -o "${format}" --no-headers)
+    else
+        pscmd=("${PS_BIN}" -ww -o "${format}" --sort="${SORT}" --no-headers)
+    fi
     local pid
     for pid in "${EXCL_PIDS[@]}"; do
         (( pid > 1 )) || continue
@@ -1734,6 +1874,10 @@ STATUS_BUILD() {
         if (( TREE == 1 )); then
             status_p+=" ${tre}"
             status_c+=" ${Cyan}${tre}${ResetFg}"
+        fi
+        if (( THREADS == 1 )); then
+            status_p+=" ${TR[st_threads]}"
+            status_c+=" ${Cyan}${TR[st_threads]}${ResetFg}"
         fi
         if (( OFFSET > 0 )); then
             status_p+=" +${OFFSET}"
@@ -2090,6 +2234,12 @@ HANDLE_KEY() {
             o) SHOW_OPTS=$((1 - SHOW_OPTS)) ;;
             k) KERNEL=$(( (KERNEL + 1) % 3 )) ;;
             t) TREE=$((1 - TREE)); OFFSET=0 ;;
+            T)                             # threads utilisateur on / off
+                THREADS=$((1 - THREADS))
+                SEL_PID=0
+                OFFSET=0
+                SAMPLE=''
+                ;;
             b)                              # bandeau CPU on / off
                 if (( BAND > 0 )); then
                     BAND_SAVE=${BAND}
@@ -2471,7 +2621,7 @@ PROC_INFO() {
     local -i pid="${1:-0}" vw=0 present=1
     local pdir="/proc/${pid}"
     local -a av=() sf=()
-    local key val statline rest name='?' state='?' ppid='-' threads='-' nice='-'
+    local key val statline rest name='?' state='?' ppid='-' tgid='' threads='-' nice='-'
     local uid='' user='?' vmrss='' vmsize='' vmswap=''
     local -i io_r=-1 io_w=-1 oom=-1 oomadj=-1 up=0 started=0
     local -i pss=-1 pss_anon=-1 pss_file=-1 pss_shm=-1
@@ -2493,6 +2643,7 @@ PROC_INFO() {
                 Name:) name="${val}" ;;
                 State:) state="${val}" ;;
                 PPid:) ppid="${val}" ;;
+                Tgid:) tgid="${val}" ;;
                 Uid:) uid="${val%%$'\t'*}" ;;
                 VmRSS:) vmrss="${val// /}"; vmrss="${vmrss%kB}" ;;
                 VmSize:) vmsize="${val// /}"; vmsize="${vmsize%kB}" ;;
@@ -2573,7 +2724,10 @@ PROC_INFO() {
         (( ${#av[@]} == 0 )) && av=("${name}")
         DET_NAME="${name}"
 
-        DET_PUSH 'PID' "${pid}"
+        DET_PUSH 'PID' "${tgid:-${pid}}"
+        if [[ -n "${tgid}" && "${tgid}" != "${pid}" ]]; then
+            DET_PUSH 'TID' "${pid}"
+        fi
         DET_PUSH 'PPID' "${ppid}"
         DET_PUSH "${TR[det_user]}" "${user}"
         DET_PUSH "${TR[det_state]}" "${state}"
@@ -2836,6 +2990,21 @@ CONFIRM_KILL() {
     return 0
 }
 
+# TGID d'un TID (ou PID) -> TGID_VAL ; permet de cibler le processus entier
+TGID_OF() {
+    local key val
+    TGID_VAL="${1:-0}"
+    if [[ -r "/proc/${1:-0}/status" ]]; then
+        while IFS=$'\t' read -r key val; do
+            if [[ "${key}" == 'Tgid:' ]]; then
+                TGID_VAL="${val}"
+                break
+            fi
+        done < "/proc/${1}/status"
+    fi
+    return 0
+}
+
 # Nom court (comm) du processus -> CMDNAME
 COMM_OF() {
     local p="${1:-0}"
@@ -2875,39 +3044,42 @@ FLASH() {
 
 KILL_SELECTED() {
     local sig="$1"
-    local -i pid=${SEL_PID:-0}
+    local -i pid=${SEL_PID:-0} target
     KILL_OK=0
 
     if (( pid <= 0 )); then
         FLASH "${TR[flash_select]}"
         return 0
     fi
-    if (( pid == 1 )); then
+    TGID_OF "${pid}"
+    target=${TGID_VAL:-${pid}}
+    (( target <= 0 )) && target=${pid}
+    if (( target == 1 )); then
         FLASH "${TR[flash_init]}"
         return 0
     fi
-    COMM_OF "${pid}"
-    IS_ANCESTOR "${pid}"
+    COMM_OF "${target}"
+    IS_ANCESTOR "${target}"
     if (( ISANC == 1 )); then
-        t flash_ancestor "${pid}" "${CMDNAME}"
+        t flash_ancestor "${target}" "${CMDNAME}"
         FLASH "${TXT}"
         return 0
     fi
-    CONFIRM_KILL "${sig}" "${pid}"
+    CONFIRM_KILL "${sig}" "${target}"
     if (( ASKED == 0 )); then
-        t flash_cancel "${pid}"
+        t flash_cancel "${target}"
         FLASH "${TXT}"
         return 0
     fi
-    kill -s "${sig}" "${pid}" 2>/dev/null || KILL_OK=1
+    kill -s "${sig}" "${target}" 2>/dev/null || KILL_OK=1
     if (( KILL_OK == 0 )); then
-        t flash_sent "${sig}" "${pid}" "${CMDNAME}"
+        t flash_sent "${sig}" "${target}" "${CMDNAME}"
         FLASH "${TXT}"
-    elif [[ -d "/proc/${pid}" ]]; then
-        t flash_denied "${sig}" "${pid}" "${CMDNAME}"
+    elif [[ -d "/proc/${target}" ]]; then
+        t flash_denied "${sig}" "${target}" "${CMDNAME}"
         FLASH "${TXT}"
     else
-        t flash_gone "${pid}" "${CMDNAME}"
+        t flash_gone "${target}" "${CMDNAME}"
         FLASH "${TXT}"
     fi
     return 0
@@ -3199,7 +3371,7 @@ LOG_BODY() {
     printf '%s\n' "${TXT}"
     t log_sort "${SORT}" "${FILTER}"
     printf '%s\n' "${TXT}"
-    t log_newbie "${NEWBIE}" "${KERNEL}" "${SHOW_OPTS}"
+    t log_newbie "${NEWBIE}" "${KERNEL}" "${SHOW_OPTS}" "${THREADS}"
     printf '%s\n' "${TXT}"
     t log_head "${HEADER}" "${FOOTER}" "$(( NO_COLOR == 0 ? 1 : 0 ))"
     printf '%s\n' "${TXT}"

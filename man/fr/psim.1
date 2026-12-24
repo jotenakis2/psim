@@ -1,7 +1,7 @@
 .\" psim(1) -- page de manuel française
 .\" Copyright (C) 2026 jotenakis
 .\" SPDX-License-Identifier: GPL-3.0-or-later
-.TH PSIM 1 "2026-11-24" "psim 1.20.2" "Commandes utilisateur"
+.TH PSIM 1 "2026-12-24" "psim 1.21" "Commandes utilisateur"
 .SH NOM
 psim \- table des processus lisible à partir de la sortie de ps
 .SH SYNOPSIS
@@ -106,6 +106,18 @@ et
 .B \-K
 sont incompatibles.
 .TP
+.B \-T, \-\-threads
+Afficher une ligne par thread utilisateur (LWP), avec les colonnes PID et TID.
+En mode arbre, les threads d'un processus sont rangés sous lui.
+.TP
+.B \-\-no\-threads
+Revenir à une ligne par processus.
+Annule
+.B \-\-threads
+et un
+.B THREADS=1
+du fichier de configuration.
+.TP
 .BI \-g " MOTIF" "\fR, \fP\-\-filter " MOTIF
 Ne garder que les processus dont le propriétaire, le nom de commande ou les
 arguments correspondent à l'expression régulière étendue
@@ -128,7 +140,9 @@ va de 0 à 3599.
 .TP
 .B \-H, \-\-no-header
 Masquer la ligne d'entête.
-La sortie statique n'affiche jamais d'entête.
+En mode statique
+.RB ( \-\-N ", " \-\-watch " 0" ) ,
+l'entête est masquée par défaut.
 .TP
 .B \-\-header
 Afficher la ligne d'entête.
@@ -137,10 +151,13 @@ Annule
 ainsi qu'un
 .B HEADER=0
 du fichier de configuration.
+En mode statique, rétablit l'entête malgré le masquage par défaut.
 .TP
 .B \-F, \-\-no-footer
 Masquer la ligne de pied de page.
-La sortie statique n'affiche jamais de pied de page.
+En mode statique
+.RB ( \-\-N ", " \-\-watch " 0" ) ,
+le pied de page est masqué par défaut.
 .TP
 .B \-\-footer
 Afficher la ligne de pied de page.
@@ -149,6 +166,7 @@ Annule
 ainsi qu'un
 .B FOOTER=0
 du fichier de configuration.
+En mode statique, rétablit le pied de page malgré le masquage par défaut.
 .TP
 .B \-O, \-\-fullcmd
 Afficher la ligne de commande complète, arguments compris, au lieu du seul nom
@@ -284,6 +302,9 @@ Basculer le tri par commande ; affiche aussi la ligne de commande.
 .TP
 .B t
 Basculer l'arbre des processus.
+.TP
+.B T
+Basculer l'affichage des threads utilisateur.
 .TP
 .B k
 Faire défiler les threads noyau : masqués, inclus, uniquement.
@@ -435,6 +456,9 @@ et
 .TP
 .B TREE
 1 pour démarrer en mode arbre.
+.TP
+.B THREADS
+1 pour afficher une ligne par thread utilisateur (colonne TID).
 .TP
 .B STATS
 Clé obsolète, acceptée sans effet.

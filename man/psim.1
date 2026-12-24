@@ -1,7 +1,7 @@
 .\" psim(1) -- English manual page
 .\" Copyright (C) 2026 jotenakis
 .\" SPDX-License-Identifier: GPL-3.0-or-later
-.TH PSIM 1 "2026-11-24" "psim 1.20.2" "User Commands"
+.TH PSIM 1 "2026-12-24" "psim 1.21" "User Commands"
 .SH NAME
 psim \- readable process table from ps output
 .SH SYNOPSIS
@@ -103,6 +103,18 @@ and
 .B \-K
 are mutually exclusive.
 .TP
+.B \-T, \-\-threads
+Show one line per user thread (LWP), with PID and TID columns.
+In tree mode, a process's threads are nested under it.
+.TP
+.B \-\-no\-threads
+Return to one line per process.
+Cancels
+.B \-\-threads
+and a
+.B THREADS=1
+from the configuration file.
+.TP
 .BI \-g " PATTERN" "\fR, \fP\-\-filter " PATTERN
 Keep only processes whose owner, command name or arguments match the extended
 regular expression
@@ -124,7 +136,9 @@ ranges from 0 to 3599.
 .TP
 .B \-H, \-\-no-header
 Hide the header line.
-Static output never prints a header.
+In static mode
+.RB ( \-\-N ", " \-\-watch " 0" ) ,
+the header is hidden by default.
 .TP
 .B \-\-header
 Show the header line.
@@ -133,10 +147,13 @@ Cancels
 and a
 .B HEADER=0
 from the configuration file.
+In static mode, restores the header despite the default hiding.
 .TP
 .B \-F, \-\-no-footer
 Hide the footer line.
-Static output never prints a footer.
+In static mode
+.RB ( \-\-N ", " \-\-watch " 0" ) ,
+the footer is hidden by default.
 .TP
 .B \-\-footer
 Show the footer line.
@@ -145,6 +162,7 @@ Cancels
 and a
 .B FOOTER=0
 from the configuration file.
+In static mode, restores the footer despite the default hiding.
 .TP
 .B \-O, \-\-fullcmd
 Show the full command line, with arguments, instead of the command name alone.
@@ -275,6 +293,9 @@ Toggle sorting by command; also shows the command line.
 .TP
 .B t
 Toggle the process tree.
+.TP
+.B T
+Toggle user threads.
 .TP
 .B k
 Cycle kernel threads: hidden, included, kernel threads only.
@@ -425,6 +446,9 @@ and
 .TP
 .B TREE
 1 to start in tree mode.
+.TP
+.B THREADS
+1 to show one line per user thread (TID column).
 .TP
 .B STATS
 Obsolete key, accepted without effect.
